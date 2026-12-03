@@ -347,6 +347,11 @@ printf 'battery_shutdown=15%%\r\n' > $T/boot/firmware/consolepi-setup.txt
 CONSOLEPI_SETUP_ROOT=$T CONSOLEPI_SETUP_DRY_RUN=1 /usr/local/sbin/consolepi-setup >/dev/null
 python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); assert c["auto_shutdown_level"] == 15 and c["long_tap_enable"], c' $T/etc/pisugar-server/config.json
 grep -q 'battery_shutdown: 15%' $T/boot/firmware/consolepi-setup.done.txt
+rm $T/boot/firmware/consolepi-setup.done.txt
+printf 'battery_charge_range=60-80\r\n' > $T/boot/firmware/consolepi-setup.txt
+CONSOLEPI_SETUP_ROOT=$T CONSOLEPI_SETUP_DRY_RUN=1 /usr/local/sbin/consolepi-setup >/dev/null
+python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); assert c["auto_charging_range"] == [60, 80], c' $T/etc/pisugar-server/config.json
+grep -q 'battery_charge_range: 60-80%' $T/boot/firmware/consolepi-setup.done.txt
 rm -rf $T
 echo "pisugar OK"
 EOF

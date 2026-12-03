@@ -16,6 +16,7 @@ start:
     hotspot_ssid / hotspot_password   ConsolePi fallback hotspot
     bluetooth_pin              PIN for Bluetooth pairing (4-16 digits, "none" = pairing without PIN)
     battery_shutdown           PiSugar 3: shut down at this battery level in percent (0 = never)
+    battery_charge_range       PiSugar 3: charge only within this range, e.g. 60-80 (off = always full)
 
 The file holds plain text passwords, so it is deleted once applied.  A summary without secrets
 is left in consolepi-setup.done.txt.  Lines starting with # are ignored.
@@ -41,7 +42,7 @@ PISUGAR_CONF = ROOT / "etc/pisugar-server/config.json"   # pisugar-server (PiSug
 DRY_RUN = os.environ.get("CONSOLEPI_SETUP_DRY_RUN") == "1"  # testing: don't run system commands
 
 KEYS = {"user", "password", "wifi_ssid", "wifi_password", "wifi_bssid", "wifi_country", "hostname", "ssh_key",
-        "hotspot_ssid", "hotspot_password", "bluetooth_pin", "battery_shutdown"}
+        "hotspot_ssid", "hotspot_password", "bluetooth_pin", "battery_shutdown", "battery_charge_range"}
 
 summary: list = []
 errors: list = []
@@ -324,6 +325,33 @@ def apply_battery(cfg: dict) -> None:
     summary.append("battery_shutdown: " + (f"{level}%" if int(level) else "off"))
 
 
+def apply_charge_range(cfg: dict) -> None:
+    """battery_charge_range=60-80: charge only up to 80 %, start again below 60 % (longer battery
+    life when the Pi is mostly on the charger).  off / 0 / empty: always charge to full."""
+    value = cfg.get("battery_charge_range")
+    if value is None:
+        return
+    value = value.replace("%", "").replace(" ", "").lower()
+    if value in ("", "0", "off", "none", "full", "0-100"):
+        rng = None
+    else:
+        m = re.fullmatch(r"(\d{1,3})[-,/](\d{1,3})", value)
+        lo, hi = (int(m.group(1)), int(m.group(2))) if m else (-1, -1)
+        if not (m and 10 <= lo < hi <= 100 and hi >= 50 and hi - lo >= 5):
+            errors.append(f"invalid battery_charge_range '{cfg['battery_charge_range']}' "
+                          "(e.g. 60-80: start at 60 %, stop at 80 %; off = always full) -> unchanged")
+            return
+        rng = [lo, hi]
+    if not PISUGAR_CONF.exists():
+        errors.append("battery_charge_range: pisugar-server is not installed -> ignored")
+        return
+    import json
+    conf = json.loads(PISUGAR_CONF.read_text() or "{}")
+    conf["auto_charging_range"] = rng
+    PISUGAR_CONF.write_text(json.dumps(conf, indent=2) + "\n")
+    summary.append("battery_charge_range: " + (f"{rng[0]}-{rng[1]}%" if rng else "off (always full)"))
+
+
 def main() -> int:
     if not CFG.exists():
         return 0
@@ -332,7 +360,7 @@ def main() -> int:
         log("no settings in consolepi-setup.txt, nothing to do")
         return 0
     for step in (apply_user, apply_country, apply_wifi, apply_hostname, apply_ssh_key, apply_hotspot,
-                 apply_bluetooth, apply_battery):
+                 apply_bluetooth, apply_battery, apply_charge_range):
         try:
             step(cfg)
         except Exception as e:  # keep going, one bad setting shouldn't block the rest

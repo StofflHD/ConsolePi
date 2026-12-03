@@ -43,3 +43,8 @@
 # PiSugar 3 battery: shut down cleanly at this battery level in percent (0 = never), default 10
 # PiSugar 3 Akku: bei diesem Akkustand in Prozent sauber herunterfahren (0 = nie), Standard 10
 #battery_shutdown=10
+# PiSugar 3: charge only between these levels - the battery lasts years longer when the Pi is mostly
+# on the charger. 60-80 for mostly on the charger, 80-100 or off for full runtime on the road.
+# PiSugar 3: nur in diesem Bereich laden - der Akku haelt viel laenger, wenn der Pi meist am Netzteil
+# haengt. 60-80 fuer meist am Netzteil, 80-100 oder off fuer volle Laufzeit unterwegs.
+#battery_charge_range=60-80
