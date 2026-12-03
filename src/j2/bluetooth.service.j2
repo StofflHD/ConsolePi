@@ -7,6 +7,9 @@ ConditionPathIsDirectory=/sys/class/bluetooth
 Type=dbus
 BusName=org.bluez
 
+# Raspberry Pi OS soft-blocks the radios on first boot until a WiFi country is set, and setting the
+# country only unblocks WiFi: without this Bluetooth stays blocked and piscan below fails
+ExecStartPre=-/usr/sbin/rfkill unblock bluetooth
 ExecStart={{bt_exec}} -C --noplugin=sap,vcp,mcp,bap
 ExecStartPost=/usr/bin/sdptool add SP
 ExecStartPost=/bin/hciconfig hci0 piscan

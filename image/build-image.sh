@@ -262,6 +262,9 @@ python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' /usr/local/sbin
 python3 -c 'import dbus, dbus.service, dbus.mainloop.glib; from gi.repository import GLib'
 test -L /etc/systemd/system/bluetooth.target.wants/consolepi-bt-agent.service
 systemctl is-enabled rfcomm.service bluetooth.service
+# first boot leaves Bluetooth soft-blocked (only WiFi is unblocked with the country): the unit unblocks it
+grep -q '^ExecStartPre=-/usr/sbin/rfkill unblock bluetooth' /etc/systemd/system/bluetooth.service
+test -x /usr/sbin/rfkill
 id blue
 command -v btmgmt                    # PIN pairing switches Secure Simple Pairing off with it
 command -v rfcomm sdptool hciconfig  # used by rfcomm.service / bluetooth.service (deprecated BlueZ tools)
