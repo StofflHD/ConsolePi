@@ -265,6 +265,12 @@ systemctl is-enabled rfcomm.service bluetooth.service
 # first boot leaves Bluetooth soft-blocked (only WiFi is unblocked with the country): the unit unblocks it
 grep -q '^ExecStartPre=-/usr/sbin/rfkill unblock bluetooth' /etc/systemd/system/bluetooth.service
 test -x /usr/sbin/rfkill
+# agetty's autologin (-a blue) skips blue's .bashrc on trixie: the menu never starts, the link drops
+grep -q 'agetty .*-l /etc/ConsolePi/src/consolepi-bt-login ' /etc/systemd/system/rfcomm.service
+! grep -q -- '-a blue' /etc/systemd/system/rfcomm.service
+test -x /etc/ConsolePi/src/consolepi-bt-login
+sh -n /etc/ConsolePi/src/consolepi-bt-login
+grep -q 'consolepi-menu' /home/blue/.bashrc
 id blue
 command -v btmgmt                    # PIN pairing switches Secure Simple Pairing off with it
 command -v rfcomm sdptool hciconfig  # used by rfcomm.service / bluetooth.service (deprecated BlueZ tools)

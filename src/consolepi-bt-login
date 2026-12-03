@@ -1,0 +1,6 @@
+#!/bin/sh
+# Login program for the Bluetooth serial console (rfcomm.service runs agetty -n -l <this>).
+# agetty's own autologin (-a blue) ends in a shell that never reads blue's .profile/.bashrc on
+# Debian 13, so the menu never starts and the Bluetooth connection drops right after login.
+# 'su -' starts a real login shell instead. agetty passes "--" as argument; it is ignored.
+exec su - blue
