@@ -1,0 +1,11 @@
+[Unit]
+Description=ConsolePi web terminal: redirect http (port 80) to https (port 443)
+Documentation=https://github.com/StofflHD/ConsolePi/tree/master/image
+
+[Socket]
+ListenStream=80
+Accept=yes
+MaxConnections=16
+
+[Install]
+WantedBy=sockets.target

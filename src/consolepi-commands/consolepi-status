@@ -1,9 +1,33 @@
 #!/usr/bin/env bash
 
-ALL_SVCS=(autohotspot consolepi-mdnsbrowse consolepi-mdnsreg consolepi-api consolepi-wired-dhcp consolepi-autohotspot-dhcp dnsmasq hostapd ser2net rfcomm bluetooth.service consolepi-bt-agent consolepi-web consolepi-wifi-return.timer)
+ALL_SVCS=(autohotspot consolepi-mdnsbrowse consolepi-mdnsreg consolepi-api consolepi-wired-dhcp consolepi-autohotspot-dhcp dnsmasq hostapd ser2net rfcomm bluetooth.service consolepi-bt-agent consolepi-web consolepi-web-redirect.socket consolepi-wifi-return.timer)
 RELOAD_SVCS=("consolepi-mdnsbrowse" "consolepi-mdnsreg" "consolepi-api" "ser2net")
 systemctl is-enabled consolepi-gpiofan >/dev/null 2>&1 && ALL_SVCS+=('consolepi-gpiofan')
 systemctl is-enabled consolepi-pisugar >/dev/null 2>&1 && ALL_SVCS+=('consolepi-pisugar' 'pisugar-server')
+
+# Bookworm and later: the hotspot is a NetworkManager connection in mode "ap" - no autohotspot,
+# hostapd or dnsmasq.  Find it, and leave those services out when they are not installed at all.
+NM_HOTSPOT=""
+if command -v nmcli >/dev/null 2>&1 && systemctl -q is-active NetworkManager 2>/dev/null; then
+    while IFS=: read -r uuid type; do
+        [ "$type" = "802-11-wireless" ] || continue
+        if [ "$(nmcli -g 802-11-wireless.mode connection show "$uuid" 2>/dev/null)" = "ap" ]; then
+            NM_HOTSPOT=$uuid
+            break
+        fi
+    done < <(nmcli -t -f UUID,TYPE connection show 2>/dev/null)
+fi
+if [ -n "$NM_HOTSPOT" ]; then
+    _keep=()
+    for svc in "${ALL_SVCS[@]}"; do
+        if [[ "$svc" =~ ^(autohotspot|consolepi-autohotspot-dhcp|hostapd|dnsmasq)$ ]] &&
+           [ -z "$(systemctl list-unit-files "$svc.service" --no-legend 2>/dev/null)" ]; then
+            continue
+        fi
+        _keep+=("$svc")
+    done
+    ALL_SVCS=("${_keep[@]}")
+fi
 
 _norm='\e[0m'
 _cyan='\e[96m' # technically light cyan
@@ -39,41 +63,99 @@ do_error() {
     $DEBUG && echo "arg1 $1 arg2 $2"
 }
 
+# full unit name: names in ALL_SVCS may already end in .service, .timer or .socket
+unit_name() {
+    case "$1" in
+        *.service|*.timer|*.socket) echo "$1" ;;
+        *) echo "$1.service" ;;
+    esac
+}
+
+# state of the NetworkManager hotspot (NM_HOTSPOT = its UUID) and of the WiFi device
+hotspot_state() {
+    HS_NAME=$(nmcli -g connection.id connection show "$NM_HOTSPOT" 2>/dev/null)
+    HS_SSID=$(nmcli -g 802-11-wireless.ssid connection show "$NM_HOTSPOT" 2>/dev/null)
+    HS_AUTO=$(nmcli -g connection.autoconnect connection show "$NM_HOTSPOT" 2>/dev/null)
+    HS_DEV=$(nmcli -t -f DEVICE,TYPE device 2>/dev/null | awk -F: '$2=="wifi"{print $1; exit}')
+    HS_ACTIVE=false; HS_CLIENTS=0; HS_IP=""; WIFI_CONN=""
+    [ -n "$HS_DEV" ] || return 0
+    local cur
+    cur=$(nmcli -t -f UUID,DEVICE connection show --active 2>/dev/null | awk -F: -v d="$HS_DEV" '$2==d{print $1; exit}')
+    if [ "$cur" = "$NM_HOTSPOT" ]; then
+        HS_ACTIVE=true
+        HS_CLIENTS=$(iw dev "$HS_DEV" station dump 2>/dev/null | grep -c '^Station')
+        HS_IP=$(nmcli -g IP4.ADDRESS device show "$HS_DEV" 2>/dev/null | head -n1)
+    elif [ -n "$cur" ]; then
+        WIFI_CONN=$(nmcli -g connection.id connection show "$cur" 2>/dev/null)
+    fi
+}
+
+show_hotspot_status() {
+    hotspot_state
+    echo -e "\n---------------- // STATUS OF ${_cyan}WiFi hotspot (NetworkManager)${_norm} \\\\\ ---------------"
+    echo " hotspot profile : ${HS_NAME} (SSID ${HS_SSID}), autoconnect ${HS_AUTO}"
+    if [ -z "$HS_DEV" ]; then
+        echo " WiFi            : no WiFi device found"
+    elif $HS_ACTIVE; then
+        echo " ${HS_DEV}           : hotspot running, ${HS_IP:-no IPv4 address}, ${HS_CLIENTS:-0} client(s)"
+    elif [ -n "$WIFI_CONN" ]; then
+        echo " ${HS_DEV}           : connected to WiFi \"${WIFI_CONN}\" - the hotspot starts when it is lost"
+    else
+        echo " ${HS_DEV}           : not connected (NetworkManager is connecting)"
+    fi
+    echo " back to WiFi    : consolepi-wifi-return.timer $(systemctl is-active consolepi-wifi-return.timer 2>/dev/null)"
+}
+
 show_summary() {
     echo -e "\n\n---------------------- // ${_cyan}Summary${_norm} \\\\\ ----------------------"
     echo ".......UNIT.......             ENABLED   ACTIVE     STATUS"
     echo "------------------             -------   ------     -------"
     for svc in "${ALL_SVCS[@]}" ; do
-      if [[ ! $(systemctl is-enabled ${svc} 2>&1) =~ "No such file or directory" ]]; then
-        ena=$(systemctl is-enabled $svc 2>/dev/null)
+      unit=$(unit_name "$svc")
+      if [[ ! $(systemctl is-enabled ${unit} 2>&1) =~ "No such file or directory" ]]; then
+        ena=$(systemctl is-enabled $unit 2>/dev/null)
         printf "%-30s %-10s" ${svc%%.service} $ena
-        if systemctl is-active $svc > /dev/null; then
-          systemctl -a | grep "^ *${svc}[[:space:]|\.]*" |sed s/'● '//g | awk '{printf "%-10s %-10s \n", $3,$4}'
+        if systemctl is-active $unit > /dev/null; then
+          # ask for this unit's own state: grepping 'systemctl -a' for the name also matched other
+          # units starting with it (consolepi-pisugar-rtc.service/.timer for consolepi-pisugar)
+          printf "%-10s %-10s \n" $(systemctl show -p ActiveState --value $unit) $(systemctl show -p SubState --value $unit)
         else
-          printf "%-10s %-10s \n" $(systemctl is-active $svc) "not-running"
+          printf "%-10s %-10s \n" $(systemctl is-active $unit) "not-running"
         fi
       fi
     done
+    if [ -n "$NM_HOTSPOT" ]; then
+        hotspot_state
+        [ "$HS_AUTO" = "yes" ] && ena=enabled || ena=disabled
+        if $HS_ACTIVE; then
+            act=active; st="running(${HS_CLIENTS:-0})"   # number of connected clients
+        else
+            act=inactive; [ -n "$WIFI_CONN" ] && st="on-wifi" || st="not-running"
+        fi
+        printf "%-30s %-10s%-10s %-10s \n" "hotspot (NetworkManager)" $ena $act $st
+    fi
     echo
 }
 
 show_status() {
     not_deployed=()
     for svc in "${ALL_SVCS[@]}" ; do
-        svc_found=$(systemctl list-unit-files "${svc/.service}.service" --no-legend)
+        unit=$(unit_name "$svc")
+        svc_found=$(systemctl list-unit-files "$unit" --no-legend)
         if [ -n "$svc_found" ]; then
-            echo -e "\n---------------- // STATUS OF ${_cyan}${svc}.service${_norm} \\\\\ ---------------"
-            systemctl status $svc --no-pager
+            echo -e "\n---------------- // STATUS OF ${_cyan}${unit}${_norm} \\\\\ ---------------"
+            systemctl status $unit --no-pager
         else
-            not_deployed+=("${svc/.service}.service")
+            not_deployed+=("$unit")
         fi
     done
+    [ -n "$NM_HOTSPOT" ] && show_hotspot_status
 
     if [ ${#not_deployed[@]} -gt 0 ]; then
         echo -e "\n---------------- // ${_cyan}The following services are ${_red}not${_norm} ${_cyan}deployed${_norm}.  \\\\\ ---------------"
         echo ${not_deployed[@]}
         echo -e "\nThis does not necessarily indicate an issue, the services deployed depend on config options and OS version."
-        echo -e "i.e. ${_cyan}autohotspot.service${_norm}, ${_cyan}hostapd.service${_norm} and ${_cyan}consolepi-autohotspot-dhcp.service${_norm} only apply to pre-bookworm systems."
+        [ -z "$NM_HOTSPOT" ] && echo -e "i.e. ${_cyan}autohotspot.service${_norm}, ${_cyan}hostapd.service${_norm} and ${_cyan}consolepi-autohotspot-dhcp.service${_norm} only apply to pre-bookworm systems."
     fi
 
     if [ ! -z $1 ] && [[ $1 =~ 'log' ]] ; then

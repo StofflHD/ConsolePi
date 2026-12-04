@@ -1,0 +1,41 @@
+#!/bin/sh
+# http://<pi>/... -> https://<pi>/... for the ConsolePi web terminal (ttyd only speaks https on 443).
+# Started by consolepi-web-redirect.socket (Accept=yes) for each connection on port 80:
+# stdin/stdout are the TCP connection.  No daemon runs while nobody connects.
+#
+# Test without systemd:  printf 'GET /x HTTP/1.1\r\nHost: consolepi.local\r\n\r\n' | consolepi-web-redirect
+set -f
+cr=$(printf '\r')
+
+IFS= read -r line || exit 0
+line=${line%"$cr"}
+set -- $line
+path=${2:-/}
+
+host=
+n=0
+while IFS= read -r h; do
+    h=${h%"$cr"}
+    [ -z "$h" ] && break
+    n=$((n + 1)); [ $n -gt 100 ] && break
+    case $h in
+        [Hh][Oo][Ss][Tt]:*) host=${h#*:}; host=${host# } ;;
+    esac
+done
+
+# host without the port: "name:80" -> "name", "[fe80::1]:80" -> "[fe80::1]"
+case $host in
+    \[*\]*) host="${host%%]*}]" ;;
+    *) host=${host%%:*} ;;
+esac
+# only plain host names / addresses and paths go into the Location header
+case $host in
+    ''|*[!A-Za-z0-9.:\[\]-]*) host="$(hostname).local" ;;
+esac
+case $path in
+    /*) case $path in *[!A-Za-z0-9._~/?\&=%+:@,\;-]*) path=/ ;; esac ;;
+    *) path=/ ;;
+esac
+
+printf 'HTTP/1.1 301 Moved Permanently\r\nLocation: https://%s%s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n' \
+    "$host" "$path"

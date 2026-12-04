@@ -195,6 +195,11 @@ install -m 0755 "$SCRIPT_DIR/rootfs/usr/local/sbin/consolepi-web-cert" "$SCRIPT_
 install -m 0644 "$SCRIPT_DIR/rootfs/etc/systemd/system/consolepi-web.service" "$MNT/etc/systemd/system/"
 install -m 0644 "$SCRIPT_DIR/rootfs/etc/profile.d/zz-consolepi-web.sh" "$MNT/etc/profile.d/"
 chroot "$MNT" systemctl enable consolepi-web.service
+# http://<pi>/ -> https://<pi>/ (socket activated: no process while nobody connects)
+install -m 0755 "$SCRIPT_DIR/rootfs/usr/local/sbin/consolepi-web-redirect" "$MNT/usr/local/sbin/"
+install -m 0644 "$SCRIPT_DIR/rootfs/etc/systemd/system/consolepi-web-redirect.socket" \
+    "$SCRIPT_DIR/rootfs/etc/systemd/system/consolepi-web-redirect@.service" "$MNT/etc/systemd/system/"
+chroot "$MNT" systemctl enable consolepi-web-redirect.socket
 chroot "$MNT" /bin/bash -euo pipefail <<'EOF'
 # dtach: web terminal sessions survive a lost connection (see /etc/profile.d/zz-consolepi-web.sh)
 export DEBIAN_FRONTEND=noninteractive
@@ -221,6 +226,14 @@ test -x /bin/login
 sed '/^exec /,$d' /usr/local/sbin/consolepi-web-start > $T.sh
 echo 'printf "%s" "$THEME" | python3 -c "import json,sys; json.load(sys.stdin)"; test "$FONT_SIZE" = 16' >> $T.sh
 sh $T.sh && rm -f $T.sh
+# http -> https redirect: keeps host (without port) and path, refuses header injection
+sh -n /usr/local/sbin/consolepi-web-redirect
+systemctl is-enabled consolepi-web-redirect.socket
+redir() { printf "$1" | /usr/local/sbin/consolepi-web-redirect | tr -d '\r' | sed -n 's/^Location: //p'; }
+test "$(redir 'GET /x?a=1 HTTP/1.1\r\nHost: consolepi.local:80\r\n\r\n')" = "https://consolepi.local/x?a=1"
+test "$(redir 'GET / HTTP/1.1\r\nHost: 10.110.0.1\r\n\r\n')" = "https://10.110.0.1/"
+test "$(redir 'GET / HTTP/1.1\r\nHost: [fe80::1]:80\r\n\r\n')" = "https://[fe80::1]/"
+test "$(redir 'GET /a"b HTTP/1.1\r\nHost: x<y\r\n\r\n')" = "https://$(hostname).local/"
 echo "web terminal OK"
 EOF
 
@@ -415,7 +428,7 @@ PY
 # all consolepi-* shell commands must at least parse
 for f in /etc/ConsolePi/src/consolepi-commands/*; do head -1 "$f" | grep -q bash && bash -n "$f"; done
 consolepi_status_svcs=$(grep '^ALL_SVCS=' /etc/ConsolePi/src/consolepi-commands/consolepi-status)
-for s in consolepi-bt-agent consolepi-web consolepi-wifi-return.timer; do echo "$consolepi_status_svcs" | grep -qw $s; done
+for s in consolepi-bt-agent consolepi-web consolepi-web-redirect.socket consolepi-wifi-return.timer; do echo "$consolepi_status_svcs" | grep -qw $s; done
 echo "smoke test OK"
 EOF
 

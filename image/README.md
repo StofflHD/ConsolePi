@@ -101,6 +101,7 @@ Notes:
 Open **`https://consolepi.local`** (or `https://10.110.0.1` on the hotspot, or the Pi's IP) in any
 browser – phone, tablet or laptop, no app needed. Log in with your user and password, and
 `consolepi-menu` opens right away. Leaving the menu gives you a normal shell; `exit` ends the session.
+`http://` works too: port 80 only redirects to `https://` (`consolepi-web-redirect.socket`).
 
 * **The session survives a lost connection** (WiFi gone, page reloaded, tab or laptop closed): log in
   again and you are back where you were, a running serial connection included. It only ends with

@@ -1,0 +1,16 @@
+[Unit]
+Description=ConsolePi web terminal: redirect one http connection to https
+Documentation=https://github.com/StofflHD/ConsolePi/tree/master/image
+
+[Service]
+ExecStart=/usr/local/sbin/consolepi-web-redirect
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+# a client that connects and sends nothing must not keep an instance around
+RuntimeMaxSec=10
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
