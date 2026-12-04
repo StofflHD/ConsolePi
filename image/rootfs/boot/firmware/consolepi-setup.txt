@@ -16,7 +16,7 @@
 # ---------------------------------------------------------------------------------
 
 # Login user / Benutzer zum Anmelden (lower case / Kleinbuchstaben)
-#user=stefan
+#user=consolepi
 #password=ChangeMe123
 
 # WiFi the Pi should join / WLAN, mit dem sich der Pi verbinden soll

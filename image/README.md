@@ -33,7 +33,7 @@ Not supported: Pi Zero / Zero W (v1), Pi 1 and Pi 2 – they can't run 64 bit.
    (and your WiFi), remove the `#` in front of those lines and save:
 
    ```ini
-   user=stefan
+   user=consolepi
    password=MySecret123
    wifi_ssid=My WiFi
    wifi_password=my-wifi-password
