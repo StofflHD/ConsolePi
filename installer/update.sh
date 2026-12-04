@@ -1420,6 +1420,9 @@ update_main() {
 
     if ( [ -n "$skip_utils" ] && $skip_utils ) || $silent; then
         logit -t "optional utilities installer" "utilities menu bypassed by config variable"
+    elif tr -d '\0' < /proc/device-tree/model 2>/dev/null | grep -q 'Raspberry Pi Zero'; then
+        # see src/consolepi-commands/consolepi-extras: the optional utilities are not offered on a Zero
+        logit -t "optional utilities installer" "utilities menu not offered on a Raspberry Pi Zero"
     else
         get_utils
         util_main

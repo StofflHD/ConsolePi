@@ -1,3 +1,11 @@
 #!/usr/bin/env bash
 
-sudo /etc/ConsolePi/installer/utilities.sh
+# Not on a Pi Zero: its 512 MB are too little for most of the optional tools (ansible, cockpit),
+# cockpit only duplicates the web terminal, and speed_test's apache would take port 80 from the
+# http -> https redirect of the web terminal.
+if tr -d '\0' < /proc/device-tree/model 2>/dev/null | grep -q 'Raspberry Pi Zero'; then
+    echo "consolepi-extras is not available on a Raspberry Pi Zero."
+    exit 0
+fi
+
+sudo /etc/ConsolePi/installer/utilities.sh "$@"
