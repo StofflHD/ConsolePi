@@ -112,7 +112,8 @@ show_summary() {
     echo "------------------             -------   ------     -------"
     for svc in "${ALL_SVCS[@]}" ; do
       unit=$(unit_name "$svc")
-      if [[ ! $(systemctl is-enabled ${unit} 2>&1) =~ "No such file or directory" ]]; then
+      # newer systemd (trixie) answers "not-found" instead of an error for units that are not installed
+      if [ -n "$(systemctl list-unit-files "$unit" --no-legend 2>/dev/null)" ]; then
         ena=$(systemctl is-enabled $unit 2>/dev/null)
         printf "%-30s %-10s" ${svc%%.service} $ena
         if systemctl is-active $unit > /dev/null; then
