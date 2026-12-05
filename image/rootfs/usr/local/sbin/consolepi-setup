@@ -16,7 +16,8 @@ start:
     hotspot_ssid / hotspot_password   ConsolePi fallback hotspot
     bluetooth_pin              PIN for Bluetooth pairing (4-16 digits, "none" = pairing without PIN)
     battery_shutdown           PiSugar 3: shut down at this battery level in percent (0 = never)
-    battery_charge_range       PiSugar 3: charge only within this range, e.g. 60-80 (off = always full)
+    battery_charge_range       PiSugar 3: 60-80 = its battery protection, charge only between about
+                               60 and 80 % (fixed in the PiSugar 3); off = always full
 
 The file holds plain text passwords, so it is deleted once applied.  A summary without secrets
 is left in consolepi-setup.done.txt.  Lines starting with # are ignored.
@@ -326,30 +327,41 @@ def apply_battery(cfg: dict) -> None:
 
 
 def apply_charge_range(cfg: dict) -> None:
-    """battery_charge_range=60-80: charge only up to 80 %, start again below 60 % (longer battery
-    life when the Pi is mostly on the charger).  off / 0 / empty: always charge to full."""
+    """battery_charge_range=60-80: the PiSugar 3's own battery protection - its firmware stops charging
+    at about 80 % and starts again at about 60 % (longer battery life when the Pi is mostly on the
+    charger).  The range is fixed in the PiSugar 3; pisugar-server's adjustable auto_charging_range
+    only works on the PiSugar 2.  off / 0 / empty / a range up to 100: always charge to full."""
     value = cfg.get("battery_charge_range")
     if value is None:
         return
     value = value.replace("%", "").replace(" ", "").lower()
-    if value in ("", "0", "off", "none", "full", "0-100"):
-        rng = None
+    if value in ("", "0", "off", "no", "none", "full", "0-100"):
+        protect, rng = False, None
+    elif value in ("on", "yes"):
+        protect, rng = True, (60, 80)
     else:
         m = re.fullmatch(r"(\d{1,3})[-,/](\d{1,3})", value)
         lo, hi = (int(m.group(1)), int(m.group(2))) if m else (-1, -1)
         if not (m and 10 <= lo < hi <= 100 and hi >= 50 and hi - lo >= 5):
             errors.append(f"invalid battery_charge_range '{cfg['battery_charge_range']}' "
-                          "(e.g. 60-80: start at 60 %, stop at 80 %; off = always full) -> unchanged")
+                          "(60-80 = charge only between about 60 and 80 %; off = always full) -> unchanged")
             return
-        rng = [lo, hi]
+        protect, rng = hi < 100, (lo, hi)
     if not PISUGAR_CONF.exists():
         errors.append("battery_charge_range: pisugar-server is not installed -> ignored")
         return
     import json
     conf = json.loads(PISUGAR_CONF.read_text() or "{}")
-    conf["auto_charging_range"] = rng
+    conf["bat_protect"] = protect
+    conf["auto_charging_range"] = None      # PiSugar 2 only; older ConsolePi images set it
     PISUGAR_CONF.write_text(json.dumps(conf, indent=2) + "\n")
-    summary.append("battery_charge_range: " + (f"{rng[0]}-{rng[1]}%" if rng else "off (always full)"))
+    if not protect:
+        summary.append("battery_charge_range: off (always full)")
+    elif rng == (60, 80):
+        summary.append("battery_charge_range: 60-80% (PiSugar 3 battery protection)")
+    else:
+        summary.append(f"battery_charge_range: 60-80% (PiSugar 3 battery protection; "
+                       f"{rng[0]}-{rng[1]} asked, the PiSugar 3 only has 60-80)")
 
 
 def main() -> int:

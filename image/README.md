@@ -88,9 +88,10 @@ Notes:
   * shuts the Pi down cleanly at 10 % battery – change it with `battery_shutdown=` in
     `consolepi-setup.txt` (0 = never),
   * powers the Pi off on a long press of the PiSugar button,
-  * charges only within a range if you set `battery_charge_range=` in `consolepi-setup.txt`,
-    e.g. `60-80`: the battery lasts years longer when the Pi is mostly on the charger
-    (`80-100` or `off` = full runtime on the road, the default),
+  * charges only between about 60 and 80 % with `battery_charge_range=60-80` in `consolepi-setup.txt`:
+    turns on the PiSugar 3's own battery protection, the battery lasts years longer when the Pi is
+    mostly on the charger. The range is fixed in the PiSugar 3, other values also mean 60-80
+    (`off` = full runtime on the road, the default),
   * sets the clock from the PiSugar's RTC when there is no network time (logs keep the right time).
 
   Check: `consolepi-battery`, details: `journalctl -u consolepi-pisugar`. Without a PiSugar nothing of
