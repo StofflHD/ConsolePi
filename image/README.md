@@ -93,8 +93,14 @@ Notes:
     (`80-100` or `off` = full runtime on the road, the default),
   * sets the clock from the PiSugar's RTC when there is no network time (logs keep the right time).
 
-  Check: `consolepi-battery`, details: `journalctl -u consolepi-pisugar`. The PiSugar web UI is off;
-  without a PiSugar nothing of this runs.
+  Check: `consolepi-battery`, details: `journalctl -u consolepi-pisugar`. Without a PiSugar nothing of
+  this runs.
+
+  The PiSugar web UI (battery graph, button actions, wake-up alarm) is off. `consolepi-pisugar-srv start`
+  turns it on for all networks of the Pi (WiFi, hotspot, LAN): `http://<host>.local:8421`, it prints the
+  addresses and the login. It is plain http – the password goes over the network unencrypted, so use it
+  in networks you trust. `consolepi-pisugar-srv stop` or a reboot turns it off again;
+  `consolepi-pisugar-srv status` shows whether it is on. The battery monitoring keeps running either way.
 
 * **The journal survives a reboot** (capped at 20 MB): `journalctl -b -1` shows the boot before, e.g.
   why the WiFi didn't come up (`/etc/systemd/journald.conf.d/90-consolepi-persistent.conf`).

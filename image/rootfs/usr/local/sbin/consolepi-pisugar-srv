@@ -1,0 +1,100 @@
+#!/bin/bash
+# ConsolePi: switch the PiSugar web UI on and off.
+#
+# pisugar-server runs without its web UI.  This turns the web UI on - reachable on every network of
+# the Pi (WiFi, hotspot, LAN) on port 8421, plain http with the PiSugar login - and off again.
+# pisugar-server itself keeps running either way (it does the safe shutdown at low battery).  The
+# switch lives in /run: after a reboot the web UI is off again.
+#
+#   consolepi-pisugar-srv start    web UI on (port 8421), prints the address and login
+#   consolepi-pisugar-srv stop     web UI off
+#   consolepi-pisugar-srv status   on or off (default)
+set -u
+
+DROPIN_DIR=${CONSOLEPI_PISUGAR_SRV_DROPIN:-/run/systemd/system/pisugar-server.service.d}
+DROPIN=$DROPIN_DIR/consolepi-web.conf
+CONF=${CONSOLEPI_PISUGAR_CONF:-/etc/pisugar-server/config.json}
+HTTP_PORT=8421
+WS_PORT=8422     # the web UI's own websocket (see /usr/share/pisugar-server/web/_ws.json)
+
+if [ "$(id -u)" -ne 0 ]; then
+    exec sudo "$0" "$@"
+fi
+
+web_on() { [ -f "$DROPIN" ]; }
+
+port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+
+restart_server() {
+    systemctl daemon-reload
+    systemctl restart pisugar-server
+}
+
+need_server() {
+    if ! systemctl is-active -q pisugar-server; then
+        echo "pisugar-server is not running (no PiSugar found?) - see: consolepi-status" >&2
+        exit 1
+    fi
+}
+
+show_access() {
+    local ip
+    login=$(python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); print(c.get("auth_user") or "", c.get("auth_password") or "")' "$CONF" 2>/dev/null)
+    echo "Open:      http://$(hostname).local:$HTTP_PORT"
+    for ip in $(hostname -I 2>/dev/null); do
+        case "$ip" in *:*) continue ;; esac     # listens on IPv4 only (0.0.0.0)
+        echo "           http://$ip:$HTTP_PORT"
+    done
+    echo "(plain http: only use it in networks you trust)"
+    [ -n "${login% }" ] && echo "Login:     ${login%% *} / ${login#* }"
+    echo "Off again: consolepi-pisugar-srv stop  (or reboot)"
+}
+
+case "${1:-status}" in
+start)
+    need_server
+    want="# written by consolepi-pisugar-srv start - removed by 'consolepi-pisugar-srv stop' or a reboot
+[Service]
+ExecStart=
+ExecStart=/usr/bin/pisugar-server \$OPTS --web /usr/share/pisugar-server/web --http 0.0.0.0:$HTTP_PORT --ws 0.0.0.0:$WS_PORT"
+    if [ "$(cat "$DROPIN" 2>/dev/null)" != "$want" ]; then     # new, or written by an older version
+        mkdir -p "$DROPIN_DIR"
+        printf '%s\n' "$want" > "$DROPIN"
+        restart_server
+    fi
+    for _ in $(seq 1 15); do
+        port_open $HTTP_PORT && break
+        sleep 1
+    done
+    if ! port_open $HTTP_PORT; then
+        echo "PiSugar web UI does not answer on 127.0.0.1:$HTTP_PORT - see: journalctl -u pisugar-server" >&2
+        exit 1
+    fi
+    echo "PiSugar web UI is on (port $HTTP_PORT)."
+    show_access
+    ;;
+stop)
+    if web_on; then
+        rm -f "$DROPIN"
+        rmdir "$DROPIN_DIR" 2>/dev/null
+        if systemctl is-active -q pisugar-server; then
+            restart_server
+        else
+            systemctl daemon-reload
+        fi
+    fi
+    echo "PiSugar web UI is off."
+    ;;
+status)
+    if web_on && port_open $HTTP_PORT; then
+        echo "PiSugar web UI is on (port $HTTP_PORT)."
+        show_access
+    else
+        echo "PiSugar web UI is off.  On: consolepi-pisugar-srv start"
+    fi
+    ;;
+*)
+    echo "usage: consolepi-pisugar-srv start|stop|status" >&2
+    exit 2
+    ;;
+esac

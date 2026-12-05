@@ -322,7 +322,8 @@ for pkg in pisugar-server pisugar-poweroff; do
 done
 echo "${PISUGAR_SERVER_SHA256}  $MNT/tmp/pisugar-server.deb" | sha256sum -c - || die "checksum mismatch for pisugar-server"
 echo "${PISUGAR_POWEROFF_SHA256}  $MNT/tmp/pisugar-poweroff.deb" | sha256sum -c - || die "checksum mismatch for pisugar-poweroff"
-install -m 0755 "$SCRIPT_DIR/rootfs/usr/local/sbin/consolepi-pisugar" "$MNT/usr/local/sbin/"
+install -m 0755 "$SCRIPT_DIR/rootfs/usr/local/sbin/consolepi-pisugar" \
+    "$SCRIPT_DIR/rootfs/usr/local/sbin/consolepi-pisugar-srv" "$MNT/usr/local/sbin/"
 install -m 0644 "$SCRIPT_DIR/rootfs/etc/systemd/system/consolepi-pisugar.service" \
     "$SCRIPT_DIR/rootfs/etc/systemd/system/consolepi-pisugar-rtc.service" \
     "$SCRIPT_DIR/rootfs/etc/systemd/system/consolepi-pisugar-rtc.timer" "$MNT/etc/systemd/system/"
@@ -371,6 +372,14 @@ PY
 grep -qx 'dtparam=i2c_arm=on' /boot/firmware/config.txt
 command -v i2cget
 bash -n /usr/local/sbin/consolepi-pisugar
+# consolepi-pisugar-srv: its drop-in replaces this ExecStart and adds --http/--ws to it
+bash -n /usr/local/sbin/consolepi-pisugar-srv
+grep -qx 'ExecStart=/usr/bin/pisugar-server $OPTS' /lib/systemd/system/pisugar-server.service
+grep -qx 'WorkingDirectory=/etc/pisugar-server' /lib/systemd/system/pisugar-server.service
+/usr/bin/pisugar-server --help | grep -q -- '--http'
+/usr/bin/pisugar-server --help | grep -q -- '--ws'
+grep -q 'wsPort.*8422' /usr/share/pisugar-server/web/_ws.json
+CONSOLEPI_PISUGAR_SRV_DROPIN=/tmp/no-dropin /usr/local/sbin/consolepi-pisugar-srv status | grep -q 'web UI is off'
 test -L /etc/systemd/system/multi-user.target.wants/consolepi-pisugar.service
 test -L /etc/systemd/system/timers.target.wants/consolepi-pisugar-rtc.timer
 if systemctl is-enabled -q pisugar-server; then echo 'pisugar-server must be off'; exit 1; fi
