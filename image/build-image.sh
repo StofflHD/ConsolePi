@@ -237,6 +237,20 @@ test "$(redir 'GET /a"b HTTP/1.1\r\nHost: x<y\r\n\r\n')" = "https://$(hostname).
 echo "web terminal OK"
 EOF
 
+# -- journal across reboots (journalctl -b -1), capped at 20 MB -----------------------------------
+log "Installing persistent journal"
+install -D -m 0644 "$SCRIPT_DIR/rootfs/etc/systemd/journald.conf.d/90-consolepi-persistent.conf" \
+    "$MNT/etc/systemd/journald.conf.d/90-consolepi-persistent.conf"
+chroot "$MNT" /bin/bash -euo pipefail <<'EOF'
+# the last Storage= of all journald drop-ins wins: must be ours (Raspberry Pi OS ships volatile)
+ls /usr/lib/systemd/journald.conf.d/ /etc/systemd/journald.conf.d/ 2>/dev/null || true
+last=$(systemd-analyze cat-config systemd/journald.conf | grep -E '^Storage=' | tail -n1)
+echo "effective: $last"
+test "$last" = "Storage=persistent"
+systemd-analyze cat-config systemd/journald.conf | grep -qx 'SystemMaxUse=20M'
+echo "journal OK"
+EOF
+
 # -- WiFi: power saving off, back from the hotspot to a known WiFi -------------------------------
 log "Installing WiFi power saving off + return from hotspot"
 install -D -m 0644 "$SCRIPT_DIR/rootfs/etc/NetworkManager/conf.d/consolepi-wifi-powersave.conf" \
@@ -278,6 +292,10 @@ systemctl is-enabled rfcomm.service bluetooth.service
 # first boot leaves Bluetooth soft-blocked (only WiFi is unblocked with the country): the unit unblocks it
 grep -q '^ExecStartPre=-/usr/sbin/rfkill unblock bluetooth' /etc/systemd/system/bluetooth.service
 test -x /usr/sbin/rfkill
+# hci0 may not be ready on first boot: piscan retries and must never fail bluetooth.service ('-')
+grep -q '^ExecStartPost=-/bin/sh -c .*hciconfig hci0 piscan' /etc/systemd/system/bluetooth.service
+! grep -q '^ExecStartPost=/bin/hciconfig' /etc/systemd/system/bluetooth.service
+systemd-analyze verify /etc/systemd/system/bluetooth.service 2>&1 | grep -i 'ExecStartPost' && exit 1 || true
 # agetty's autologin (-a blue) skips blue's .bashrc on trixie: the menu never starts, the link drops
 grep -q 'agetty .*-l /etc/ConsolePi/src/consolepi-bt-login ' /etc/systemd/system/rfcomm.service
 ! grep -q -- '-a blue' /etc/systemd/system/rfcomm.service
@@ -404,6 +422,8 @@ cat "$f"
 grep -q '^psk=smoke-psk-123' "$f"
 grep -qx 'bssid=E0:63:DA:C2:11:52' "$f"
 grep -q '^psk=NewHotspotPW' $T/etc/NetworkManager/system-connections/hotspot.nmconnection
+# hotspot must be WPA2/CCMP without PMF, or clients (iPhones) see it but can't join (brcmfmac AP)
+for k in proto=rsn pairwise=ccmp group=ccmp pmf=1; do grep -qx "$k" $T/etc/NetworkManager/system-connections/hotspot.nmconnection; done
 grep -q "wlan_psk: 'NewHotspotPW'" $T/etc/ConsolePi/ConsolePi.yaml
 grep -qx 'pin=24681357' $T/etc/consolepi-bt.conf
 test "$(stat -c %a $T/etc/consolepi-bt.conf)" = 600

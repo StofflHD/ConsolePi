@@ -6,7 +6,7 @@
 # on the hotspot until reboot.  This switches back when
 #   - the WiFi device runs the hotspot (a connection in mode "ap"),
 #   - the hotspot has been up for 2 minutes (the WiFi has just failed: leave a window to join the
-#     hotspot instead of tearing it down right away),
+#     hotspot instead of tearing it down right away) - not in the first 10 minutes after boot,
 #   - no device is connected to the hotspot (nobody gets cut off mid-session), and
 #   - a known WiFi (saved, autoconnect on) is in range.
 # After a failed attempt it waits 10 minutes before trying again.
@@ -20,6 +20,12 @@ RETRY_AFTER=600
 SINCE="${CONSOLEPI_WIFI_RETURN_SINCE:-/run/consolepi-wifi-return.hotspot}"   # "<activation> <first seen>"
 HOTSPOT_MIN="${CONSOLEPI_WIFI_RETURN_HOTSPOT_MIN:-120}"
 DRY="${CONSOLEPI_WIFI_RETURN_DRYRUN:-}"
+# Right after boot NetworkManager may start the hotspot before its first scan has seen the WiFi (seen
+# after a warm reboot: hotspot one second after wlan0 came up, the WiFi never tried).  No waiting time
+# in the first minutes after boot, so the Pi is back on the WiFi about a minute after booting.
+BOOT_WINDOW="${CONSOLEPI_WIFI_RETURN_BOOT_WINDOW:-600}"
+uptime_s=$(cut -d. -f1 /proc/uptime 2>/dev/null)
+[ "${uptime_s:-$BOOT_WINDOW}" -lt "$BOOT_WINDOW" ] && HOTSPOT_MIN=0
 
 mode_of() { nmcli -g 802-11-wireless.mode connection show "$1" 2>/dev/null; }
 
@@ -34,7 +40,7 @@ read -r hotspot apath < <(nmcli -t -f UUID,DEVICE,ACTIVE-PATH connection show --
 
 # how long has this hotspot activation been up?  (every activation gets a new D-Bus path)
 now=$(date +%s)
-read -r seen_path seen_at < "$SINCE" 2>/dev/null || true
+{ read -r seen_path seen_at < "$SINCE"; } 2>/dev/null || true   # no file yet: first time seen
 if [ "${seen_path:-}" != "${apath:-}" ] || [ -z "${seen_at:-}" ]; then
     echo "${apath:-} $now" > "$SINCE"
     seen_at=$now

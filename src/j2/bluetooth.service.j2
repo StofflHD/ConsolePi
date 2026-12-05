@@ -12,7 +12,11 @@ BusName=org.bluez
 ExecStartPre=-/usr/sbin/rfkill unblock bluetooth
 ExecStart={{bt_exec}} -C --noplugin=sap,vcp,mcp,bap
 ExecStartPost=/usr/bin/sdptool add SP
-ExecStartPost=/bin/hciconfig hci0 piscan
+# On first boot hci0 is often not ready yet when bluetoothd is up ("Can't set scan mode on hci0:
+# Invalid argument"), and a failing ExecStartPost took bluetooth.service down with rfcomm and the
+# pairing agent.  Retry for up to 20 s, and never fail the unit for it ('-'): consolepi-bt-agent
+# powers the adapter and makes it discoverable over D-Bus anyway.
+ExecStartPost=-/bin/sh -c 'for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do /bin/hciconfig hci0 up 2>/dev/null; /bin/hciconfig hci0 piscan 2>/dev/null && exit 0; sleep 1; done; echo "hci0 not discoverable via hciconfig (consolepi-bt-agent sets it)" >&2; exit 1'
 
 NotifyAccess=main
 #WatchdogSec=10

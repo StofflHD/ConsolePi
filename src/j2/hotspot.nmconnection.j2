@@ -14,6 +14,12 @@ ssid={{wlan_ssid}}
 [wifi-security]
 key-mgmt=wpa-psk
 psk={{wlan_psk}}
+# WPA2/CCMP only and no PMF (1 = disable): the Broadcom WiFi of the Pi (brcmfmac) can't do PMF in
+# AP mode, and with NetworkManager's default many clients (iPhones) saw the hotspot but could not join
+proto=rsn
+pairwise=ccmp
+group=ccmp
+pmf=1
 
 [ipv4]
 address1={{wlan_ip}}/24

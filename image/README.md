@@ -96,6 +96,9 @@ Notes:
   Check: `consolepi-battery`, details: `journalctl -u consolepi-pisugar`. The PiSugar web UI is off;
   without a PiSugar nothing of this runs.
 
+* **The journal survives a reboot** (capped at 20 MB): `journalctl -b -1` shows the boot before, e.g.
+  why the WiFi didn't come up (`/etc/systemd/journald.conf.d/90-consolepi-persistent.conf`).
+
 ## Web terminal (browser access, like AirConsole)
 
 Open **`https://consolepi.local`** (or `https://10.110.0.1` on the hotspot, or the Pi's IP) in any
@@ -136,6 +139,11 @@ Simple Pairing is switched off for it), so prefer 8 digits or more.
   and `picocom -b 115200 /dev/rfcomm0` (Arch/CachyOS: `rfcomm` is in `bluez-deprecated-tools`).
 * **Android:** e.g. the app *Serial Bluetooth Terminal*.
 * **iPhone / iPad: not possible** – iOS has no classic Bluetooth serial support. Use the web terminal.
+
+**After flashing the card again**, remove the Pi on every PC / phone that was paired with it and pair
+again: the Pi keeps its Bluetooth address but has lost the pairing keys, so the old pairing fails
+(Linux: `bluetoothctl remove <MAC>`), and Windows doesn't even list a Pi it still counts as paired
+(*Settings → Bluetooth & devices → Devices → consolepi → Remove device*).
 
 Once paired, the menu opens without a password. Stop advertising: `consolepi-btoff`
 (paired devices still connect). Turn Bluetooth access off completely:

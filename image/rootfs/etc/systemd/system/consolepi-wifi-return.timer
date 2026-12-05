@@ -2,7 +2,7 @@
 Description=ConsolePi: every minute, switch from an unused hotspot back to a known WiFi
 
 [Timer]
-OnBootSec=3min
+OnBootSec=1min
 OnUnitActiveSec=1min
 AccuracySec=15s
 

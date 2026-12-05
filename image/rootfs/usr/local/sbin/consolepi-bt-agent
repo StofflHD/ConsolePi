@@ -14,6 +14,7 @@ PIN: /etc/consolepi-bt.conf, line `pin=<4-16 digits>` (set via bluetooth_pin= in
 Turn Bluetooth access off:  sudo systemctl disable --now consolepi-bt-agent rfcomm
 """
 import hashlib
+import os
 import re
 import subprocess
 import sys
@@ -149,16 +150,32 @@ def set_ssp(adapter, enabled):
     """Classic PIN pairing only happens with Secure Simple Pairing off.  The controller can't turn SSP
     off while powered, so power-cycle it (bluetoothd keeps its SDP records, incl. the serial port)."""
     idx = re.sub(r"\D", "", adapter.rsplit("/", 1)[-1]) or "0"
-    btmgmt = ["btmgmt", "--index", idx]
-    info = subprocess.run(btmgmt + ["info"], capture_output=True, text=True).stdout
-    current = re.search(r"current settings:(.*)", info)
+    r = btmgmt(idx, "info")
+    current = re.search(r"current settings:(.*)", r.stdout) if r else None
     if current and ((" ssp" in f" {current.group(1)} ") == enabled):
         return
     for args in (["power", "off"], ["ssp", "on" if enabled else "off"], ["power", "on"]):
-        r = subprocess.run(btmgmt + args, capture_output=True, text=True)
-        if r.returncode:
+        r = btmgmt(idx, *args)
+        if r and r.returncode:
             log(f"btmgmt {' '.join(args)} failed: {(r.stderr or r.stdout).strip()}")
     log(f"Secure Simple Pairing {'on' if enabled else 'off (PIN pairing)'}")
+
+
+def btmgmt(idx, *args, timeout=10):
+    """Run one btmgmt command.  btmgmt (BlueZ 5.82) never exits when its stdin is /dev/null - which
+    is what a systemd service gets: 'btmgmt --index 0 info' hung for a day, the agent never
+    registered and the adapter stayed not pairable.  With a terminal on stdin it runs the command
+    and exits, so give it a pseudo terminal; the timeout stays as a safety net."""
+    master, slave = os.openpty()
+    try:
+        return subprocess.run(["btmgmt", "--index", idx, *args], capture_output=True, text=True,
+                              stdin=slave, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        log(f"btmgmt {' '.join(args)}: no answer within {timeout} s - skipped")
+        return None
+    finally:
+        os.close(master)
+        os.close(slave)
 
 
 def forget_devices_on_mode_change(bus, adapter, pin):
